@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>캠퍼스 길잡이 · 학사 안내 챗봇</title>
+<style>
+  :root { --ink:#1d2330; --sub:#5b6474; --line:#e3e6ec; --bg:#f6f7f9; --accent:#0b5cad; --accent-soft:#e8f0fa; --warn:#9a5b00; --warn-soft:#fdf3e2; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--line); }
+  .wrap { max-width:760px; margin:0 auto; padding:0 20px; }
+  header .wrap { display:flex; align-items:baseline; gap:12px; padding-top:18px; padding-bottom:16px; }
+  header h1 { font-size:20px; margin:0; letter-spacing:-0.3px; }
+  header p { margin:0; color:var(--sub); font-size:13px; }
+  main { padding:20px 0 140px; }
+  .hint { color:var(--sub); font-size:14px; margin:8px 0 12px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:20px; }
+  .chip { border:1px solid var(--line); background:#fff; border-radius:999px; padding:7px 13px; font-size:13px; cursor:pointer; color:var(--ink); }
+  .chip:hover { border-color:var(--accent); color:var(--accent); }
+  .msg { margin:14px 0; }
+  .q { display:flex; justify-content:flex-end; }
+  .q span { background:var(--accent); color:#fff; padding:10px 14px; border-radius:14px 14px 4px 14px; max-width:80%; font-size:15px; line-height:1.5; }
+  .a { background:#fff; border:1px solid var(--line); border-radius:14px 14px 14px 4px; padding:14px 16px; font-size:15px; line-height:1.65; white-space:pre-wrap; }
+  .a.none { background:var(--warn-soft); border-color:#f0dcb6; color:var(--warn); }
+  .cite { color:var(--accent); font-weight:600; font-size:12px; vertical-align:super; }
+  .sources { margin-top:10px; border-top:1px dashed var(--line); padding-top:10px; white-space:normal; }
+  .sources h4 { margin:0 0 6px; font-size:12px; color:var(--sub); font-weight:600; }
+  .src { font-size:13px; margin:4px 0; }
+  .src b { color:var(--accent); margin-right:4px; }
+  .src .meta { color:var(--sub); }
+  .src details { margin:2px 0 0 0; }
+  .src summary { cursor:pointer; color:var(--sub); font-size:12px; }
+  .src blockquote { margin:4px 0; padding:6px 10px; background:var(--bg); border-left:3px solid var(--line); color:var(--sub); font-size:12px; }
+  .tag { display:inline-block; background:var(--accent-soft); color:var(--accent); font-size:11px; padding:1px 7px; border-radius:6px; margin-right:4px; }
+  .loading { color:var(--sub); font-size:14px; }
+  form { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); }
+  form .wrap { display:flex; gap:8px; padding-top:12px; padding-bottom:14px; }
+  select, input, button { font:inherit; font-size:15px; border:1px solid var(--line); border-radius:10px; padding:11px 12px; }
+  input { flex:1; min-width:0; }
+  input:focus, select:focus { outline:2px solid var(--accent-soft); border-color:var(--accent); }
+  button { background:var(--accent); color:#fff; border-color:var(--accent); cursor:pointer; padding:11px 18px; }
+  button:disabled { opacity:.5; cursor:default; }
+  footer { text-align:center; color:var(--sub); font-size:12px; }
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>캠퍼스 길잡이</h1><p>학사·장학·졸업·캠퍼스생활 공식 문서 기반 Q&amp;A</p></div></header>
+<main class="wrap">
+  <p class="hint">평소 말투로 질문하면 학교 문서에서 근거를 찾아 출처와 함께 답해 드려요.</p>
+  <div class="chips" id="chips"></div>
+  <div id="log"></div>
+</main>
+<form id="f" class="ask">
+  <div class="wrap">
+    <select id="cat" aria-label="카테고리">
+      <option value="all">전체</option><option value="academic">학사</option><option value="graduation">졸업</option>
+      <option value="scholarship">장학</option><option value="campus">캠퍼스생활</option>
+    </select>
+    <input id="q" placeholder="예) 졸업하려면 영어 점수가 필요한가요?" autocomplete="off" maxlength="500">
+    <button id="send">질문</button>
+  </div>
+</form>
+<script>
+const API = "__API_URL__/chat";
+const EXAMPLES = ["컴퓨터인공지능학부 졸업 이수학점은 몇 학점인가요?", "졸업 영어능력 인정 기준이 뭐예요?", "성적우수장학금은 어떻게 선발해요?", "셔틀버스 운행 시간 알려줘", "학생증은 어디서 발급받나요?"];
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+EXAMPLES.forEach(t => { const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.textContent = t; b.onclick = () => ask(t); $("#chips").appendChild(b); });
+
+function add(html, cls) { const d = document.createElement("div"); d.className = "msg " + (cls || ""); d.innerHTML = html; $("#log").appendChild(d); d.scrollIntoView({behavior:"smooth", block:"end"}); return d; }
+
+function render(data) {
+  if (!data.answered) return `<div class="a none">${esc(data.answer)}</div>`;
+  const body = esc(data.answer).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/^#+\s*/gm, "").replace(/\[(\d+)\]/g, '<span class="cite">[$1]</span>');
+  const src = data.sources.map(s => `
+    <div class="src"><b>${s.ns.map(n => "[" + n + "]").join("")}</b>${esc(s.title)}
+      <span class="meta"> · 게시일 ${esc(s.date)}${s.pages.length ? " · p." + s.pages.join(", ") : ""}</span>
+      ${s.category ? `<span class="tag">${esc(s.category)}</span>` : ""}
+      <details><summary>근거 문장 보기</summary><blockquote>${esc(s.excerpt)}…</blockquote></details>
+    </div>`).join("");
+  return `<div class="a">${body}<div class="sources"><h4>출처</h4>${src}</div></div>`;
+}
+
+async function ask(q) {
+  q = (q || "").trim(); if (!q) return;
+  $("#q").value = ""; $("#send").disabled = true;
+  add(`<div class="q"><span>${esc(q)}</span></div>`);
+  const wait = add(`<div class="loading">문서를 찾아 답변을 만들고 있어요…</div>`);
+  try {
+    const r = await fetch(API, { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ question:q, category:$("#cat").value }) });
+    const data = await r.json();
+    wait.innerHTML = r.ok ? render(data) : `<div class="a none">${esc(data.error || data.message || "요청을 처리하지 못했습니다.")}</div>`;
+  } catch (e) {
+    wait.innerHTML = `<div class="a none">서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.</div>`;
+  } finally { $("#send").disabled = false; $("#q").focus(); }
+}
+$("#f").addEventListener("submit", e => { e.preventDefault(); ask($("#q").value); });
+</script>
+</body>
+</html>
